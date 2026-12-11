@@ -341,7 +341,7 @@ Every public name, with its parameters. The examples assume `import actinn_jax a
 
 ```python
 train_reference(train_data, train_label_name="celltype", learning_rate=0.0001,
-                num_epochs=50, batch_size="auto", use_raw="auto",
+                num_epochs="auto", batch_size="auto", use_raw="auto",
                 max_cells_per_label=None, seed=3, print_cost=True,
                 standardize=False)
 ```
@@ -351,8 +351,8 @@ Train a classifier on a labelled reference. Returns a [`ReferenceModel`](#refere
 - `train_data`: `.h5ad` path or `AnnData` holding raw counts (in `.raw` or `.X`) and cell-type labels in `obs[train_label_name]`.
 - `train_label_name`: column of `obs` holding the labels.
 - `learning_rate`: Adam learning rate, used with an exponential-decay schedule.
-- `num_epochs`: passes over the reference.
-- `batch_size`: minibatch size; `"auto"` scales it with reference size. References under ~12.8k cells keep a batch of 128; larger ones get a proportionally bigger batch, which is faster and marginally more accurate at atlas scale.
+- `num_epochs`: passes over the reference. The default `"auto"` uses 50 epochs for references with at least 5,000 cells and increases the count for smaller references. Pass an integer to set it explicitly.
+- `batch_size`: minibatch size. The default `"auto"` uses smaller batches for references below about 2,000 cells, 128 up to 12,800 cells, and larger batches for larger references.
 - `use_raw`: `"auto"`, `True` or `False`. `"auto"` uses `adata.raw` counts when present.
 - `max_cells_per_label`: balance and cap the training set to this many cells per class. Recommended for large atlases: it bounds memory and speeds up training.
 - `seed`: seed for weight initialisation and minibatch shuffling.
@@ -643,6 +643,10 @@ per cell type) trained with Adam. Gene matching and intersection happen on the s
 matrix, and only the shared genes are made dense, so a large query never fully expands in
 memory. Counts are normalised per cell to 10,000 and log-transformed, then filtered by
 expression and coefficient of variation, following the original ACTINN.
+
+Small references need more passes or smaller batches to get enough training updates.
+The default schedule adjusts both and warns if the resolved schedule has fewer than
+1,500 updates.
 
 A trained model stores its weights, its gene set and its label mapping, so every query is
 projected onto the same fixed gene space the reference was trained on.
