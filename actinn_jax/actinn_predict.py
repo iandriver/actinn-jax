@@ -345,6 +345,8 @@ class ReferenceModel:
         callers that already resolved the identifier pass ``gene_names`` and
         ``_skip_match=True`` to avoid re-resolving (and re-warning) per sub-model.
         """
+        if chunk_size < 1:
+            raise ValueError("chunk_size must be positive")
         if gene_names is None and not _skip_match:
             gene_names = self._match_gene_ids(adata, use_raw)
         X, genes, _ = _extract(adata, use_raw=use_raw, gene_names=gene_names)

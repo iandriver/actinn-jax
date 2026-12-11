@@ -1,8 +1,7 @@
 # actinn-jax
 
-Label the cells in your single-cell dataset. Either use one of the pre-trained human
-and mouse references that come with the package, or train your own on data you have
-already labelled.
+Label cells in a single-cell dataset using a pre-trained human or mouse reference,
+or train a reference on data you have already labeled.
 
 It runs on a laptop CPU. There is no GPU step, no TensorFlow, and no model to download
 before you can start.
@@ -19,13 +18,13 @@ or from [bioconda](https://bioconda.github.io/recipes/actinn-jax/README.html):
 conda install -c bioconda actinn-jax
 ```
 
-That is everything you need. A pre-trained human reference, `panhuman_distill_v1`
-(324 cell types, 16 MB), is included in the package, so the example below runs offline.
+The package includes one human reference, `panhuman_distill_v1` (324 cell types,
+16 MB). It can annotate local data offline. Other references download on first use.
 
 ## Try it in one minute
 
-Take pbmc3k, the 2,700-cell dataset from the Scanpy tutorial. Raw counts, no labels, no
-clustering:
+This example annotates the 2,700 cells in Scanpy's PBMC3k dataset from raw
+counts. Scanpy downloads the dataset on the first call to `pbmc3k()`.
 
 ```python
 import scanpy as sc, actinn_jax as aj
@@ -39,11 +38,11 @@ score for every cell:
 
 ```
                             celltype  celltype_probability
-AAACATACAACCAC-1    Naive CD8 T cell                  0.45
-AAACATTGAGCTAC-1       Memory B cell                  0.99
+AAACATACAACCAC-1    Naive CD8 T cell                  0.33
+AAACATTGAGCTAC-1       Memory B cell                  0.98
 AAACATTGATCAGC-1   Memory CD4 T cell                  0.61
-AAACCGTGCTTCCG-1  CD14/CD16 monocyte                  0.83
-AAACCGTGTATGCG-1        CD16 NK cell                  0.90
+AAACCGTGCTTCCG-1  CD14/CD16 monocyte                  0.67
+AAACCGTGTATGCG-1        CD16 NK cell                  0.87
 ```
 
 The Scanpy tutorial gets to eight cell types on this dataset by clustering and then
@@ -121,8 +120,13 @@ instead:
 adata = aj.annotate(adata, model, min_prob=0.5)
 ```
 
-Held-out calibration on the 798-type census reference, with 10% of cell types withheld
-entirely so they cannot be right:
+For a hierarchical reference, the confidence score multiplies the selected group's
+probability by the label's probability within that group. A group with one label uses
+its group probability. Choose a threshold based on the coverage and accuracy you need
+on representative data.
+
+The table records the earlier confidence score on the 798-type census reference, with
+10% of cell types held out. Its threshold values apply to that earlier score.
 
 | `min_prob` | Accuracy on kept cells | Cells kept | Withheld types caught |
 |---:|---:|---:|---:|
@@ -133,8 +137,9 @@ entirely so they cannot be right:
 Accuracy is lower here than you would see from a reference built for one tissue. Picking
 between 800 cell types is a harder question than picking between 40, and many of the 800
 are near-duplicates such as cortical neuron layers. If you care about accuracy more than
-breadth, train a focused reference (below). Each reference reports its own calibration in
-`build_info.json`; `broad_mouse_v1` reaches 0.88 accuracy while keeping 82% of cells.
+breadth, train a focused reference (below). Reference metadata in `build_info.json`
+may include earlier calibration results. With the earlier score, `broad_mouse_v1`
+reached 0.88 accuracy while keeping 82% of cells.
 
 ## Finding cell types the reference has never seen
 
@@ -374,7 +379,7 @@ Annotate `adata` with a trained [`ReferenceModel`](#referencemodel), no retraini
 - `outpath`: directory to also write `predicted_probabilities.txt` and `<output_label_name>_predicted_label.txt` into. `None` writes nothing.
 - `output_h5ad`: with `outpath` set, also write `predicted_label.h5ad`.
 - `use_raw`: as in `train_reference`.
-- `chunk_size`: cells per prediction chunk, which bounds peak memory on large queries.
+- `chunk_size`: positive integer giving the number of cells per prediction chunk. This bounds the size of each dense feature batch.
 
 #### `celltype_predict_actinn`
 
@@ -484,7 +489,7 @@ Attributes and methods:
 
 Shared prediction parameters:
 
-- `min_prob`: abstain threshold between 0 and 1. Cells whose final fine-label probability falls below it are labelled `"unknown"`. `None` disables abstention.
+- `min_prob`: abstain threshold between 0 and 1. The score multiplies the selected group's probability by the label's probability within that group. A single-label group uses its group probability. Cells below the threshold are labeled `"unknown"`. `None` disables the threshold.
 - `allowed_groups`, `allowed_classes`, restrict prediction to a subset of groups or `{group_id: set(class)}`. Normally set for you by `refine_to_query` or `refine_to_tissue`.
 
 ### Pre-trained references

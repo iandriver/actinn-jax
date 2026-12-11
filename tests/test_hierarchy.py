@@ -2,6 +2,7 @@
 
 import os
 import warnings
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -118,6 +119,32 @@ def test_abstain_threshold():
     # with no threshold, nothing is forced to unknown by abstain
     frame0 = model.predict_frame(query, min_prob=0.0)[0]
     assert (frame0["celltype"] == "unknown").mean() < 0.5
+
+
+def test_abstention_uses_coarse_probability_for_every_group():
+    query = make_adata(n_per_type=1, n_types=2)
+    coarse = SimpleNamespace(
+        classes=["single", "multiple"],
+        norm_genes=list(query.var_names),
+        predict_proba=lambda adata, **kwargs: np.array([[0.51, 0.49], [0.49, 0.51]]),
+    )
+    fine = SimpleNamespace(
+        classes=["type_1", "type_2"],
+        predict_proba=lambda adata, **kwargs: np.array([[0.99, 0.01]]),
+    )
+    model = aj.HierarchicalReferenceModel(
+        coarse,
+        {"single": "type_0", "multiple": fine},
+        {"type_0": "single", "type_1": "multiple", "type_2": "multiple"},
+        ["type_0", "type_1", "type_2"],
+    )
+
+    frame, _ = model.predict_frame(query)
+    assert frame["celltype"].tolist() == ["type_0", "type_1"]
+    np.testing.assert_allclose(frame["celltype_probability"], [0.51, 0.51 * 0.99])
+
+    frame, _ = model.predict_frame(query, min_prob=0.8)
+    assert frame["celltype"].tolist() == ["unknown", "unknown"]
 
 
 # --------------------------------------------------------------------------- #

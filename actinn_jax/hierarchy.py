@@ -148,9 +148,10 @@ class HierarchicalReferenceModel:
                        allowed_groups=None, allowed_classes=None):
         """Coarse-predict, route each cell to its group's fine model, return a frame.
 
-        ``min_prob`` (0-1, optional): cells whose final fine-label probability is below
-        this are relabeled ``"unknown"`` (abstain), so out-of-distribution cells — types
-        not in the reference — are flagged rather than force-labeled.
+        ``celltype_probability`` is the selected group's probability times the fine
+        label's probability within that group. A single-label group uses its
+        group probability. With ``min_prob`` set, cells below it are labeled
+        ``"unknown"``.
 
         ``allowed_groups`` / ``allowed_classes`` (optional, from :func:`refine_to_query`):
         restrict the coarse / per-group-fine softmax to these classes before taking the
@@ -181,7 +182,7 @@ class HierarchicalReferenceModel:
                                           gene_names=gene_names, _skip_match=True)
                 flab, fprob = _masked_argmax(fproba, fm.classes, allowed)
                 out[mask] = flab
-                prob[mask] = fprob
+                prob[mask] = coarse_prob[mask] * fprob
         if min_prob is not None:
             out[prob < min_prob] = "unknown"
         return pd.DataFrame({"celltype": out, "celltype_probability": prob,
