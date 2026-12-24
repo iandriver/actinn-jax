@@ -262,10 +262,15 @@ class ReferenceModel:
         Positions (within ``norm_genes``) of the genes fed to the network.
     classes : list of str
         Cell-type names, indexed by the network's output units.
+    extra_params : list of dict
+        Weights of further networks trained from other seeds (``n_models > 1``).
+        Probabilities are averaged over ``params`` and these.
     """
 
-    def __init__(self, params, norm_genes, select_idx, classes, mu=None, sd=None):
+    def __init__(self, params, norm_genes, select_idx, classes, mu=None, sd=None,
+                 extra_params=()):
         self.params = params
+        self.extra_params = list(extra_params)
         self.norm_genes = list(norm_genes)
         self.select_idx = np.asarray(select_idx)
         self.classes = list(classes)
@@ -274,6 +279,11 @@ class ReferenceModel:
         # domain-alignment into the reference's feature space.
         self.mu = None if mu is None else np.asarray(mu, dtype=np.float32)
         self.sd = None if sd is None else np.asarray(sd, dtype=np.float32)
+
+    @property
+    def n_models(self):
+        """Number of networks whose probabilities are averaged."""
+        return 1 + len(self.extra_params)
 
     def _features_block(self, X, genes):
         """Project + normalize a sparse count block onto the reference gene space.
@@ -354,7 +364,12 @@ class ReferenceModel:
         for start in range(0, n, chunk_size):
             stop = min(start + chunk_size, n)
             feats = self._features_block(X[start:stop], genes)
-            out[start:stop] = au.predict_proba(self.params, feats)
+            proba = au.predict_proba(self.params, feats)
+            if self.extra_params:
+                proba = np.mean(
+                    [proba] + [au.predict_proba(p, feats) for p in self.extra_params],
+                    axis=0)
+            out[start:stop] = proba
         return out
 
     def predict_frame(self, adata, use_raw="auto", chunk_size=50000):
@@ -384,6 +399,10 @@ class ReferenceModel:
         if self.mu is not None:
             extra["scale_mu"] = self.mu
             extra["scale_sd"] = self.sd
+        # Prefixed so that a release without averaging, which reads only the W* and b*
+        # arrays, still loads the file and predicts with the first network alone.
+        for i, params in enumerate(self.extra_params, start=2):
+            extra.update({f"m{i}_{k}": v for k, v in params.items()})
         np.savez(npz_path, **self.params, select_idx=self.select_idx, **extra)
         with open(json_path, "w") as fh:
             json.dump({"norm_genes": self.norm_genes, "classes": self.classes}, fh)
@@ -394,17 +413,23 @@ class ReferenceModel:
         """Load a model previously written by :meth:`save`.
 
         Backward-compatible: models saved before standardization existed have no
-        ``scale_mu``/``scale_sd`` arrays and load with standardization disabled.
+        ``scale_mu``/``scale_sd`` arrays and load with standardization disabled, and
+        models saved before averaging existed load as a single network.
         """
         npz_path, json_path = cls._paths(path)
         data = np.load(npz_path)
         params = {k: data[k] for k in data.files if k.startswith(("W", "b"))}
+        extra_params = []
+        while f"m{len(extra_params) + 2}_W1" in data.files:
+            prefix = f"m{len(extra_params) + 2}_"
+            extra_params.append({k[len(prefix):]: data[k] for k in data.files
+                                 if k.startswith(prefix)})
         mu = data["scale_mu"] if "scale_mu" in data.files else None
         sd = data["scale_sd"] if "scale_sd" in data.files else None
         with open(json_path) as fh:
             meta = json.load(fh)
         return cls(params, meta["norm_genes"], data["select_idx"], meta["classes"],
-                   mu=mu, sd=sd)
+                   mu=mu, sd=sd, extra_params=extra_params)
 
 
 # --------------------------------------------------------------------------- #
@@ -437,6 +462,7 @@ def train_reference(
     seed=au.DEFAULT_SEED,
     print_cost=True,
     standardize=False,
+    n_models=1,
 ):
     """Train an ACTINN model on a labeled reference and return a ReferenceModel.
 
@@ -471,7 +497,17 @@ def train_reference(
         shifts the softmax probability calibration, which the two-stage refine /
         abstain thresholds (see ``hierarchy``) are tuned against; enable it for a
         one-stage accuracy win, or re-tune those thresholds before combining.
+    n_models : int, default 1
+        Number of networks to train, on the same cells and genes, from seeds ``seed``,
+        ``seed + 1``, ... Their probabilities are averaged at prediction. One network's
+        calls depend partly on its random start, and averaging cancels much of that.
+        Training time and file size grow in proportion; prediction slows less, because
+        normalization is done once. Averaged probabilities are lower on cells the
+        networks disagree about, so re-tune any ``min_prob`` cutoff chosen for a single
+        network.
     """
+    if n_models < 1:
+        raise ValueError(f"n_models must be at least 1, got {n_models}.")
     adata = _load_adata(train_data)
     X, genes, labels = _extract(adata, train_label_name, use_raw=use_raw)
 
@@ -512,16 +548,20 @@ def train_reference(
     print("# Training cells:", len(labels))
     # Pass the sparse selected-gene matrix; au.train densifies per minibatch so
     # peak memory stays at (batch_size x genes), not (cells x genes).
-    params = au.train(
-        Xsel, Y,
-        scale=(mu, sd) if standardize else None,
-        starting_learning_rate=learning_rate,
-        num_epochs=num_epochs,
-        batch_size=batch_size,
-        print_cost=print_cost,
-        seed=seed,
-    )
-    return ReferenceModel(params, list(genes), select_idx, classes, mu=mu, sd=sd)
+    trained = [
+        au.train(
+            Xsel, Y,
+            scale=(mu, sd) if standardize else None,
+            starting_learning_rate=learning_rate,
+            num_epochs=num_epochs,
+            batch_size=batch_size,
+            print_cost=print_cost,
+            seed=seed + i,
+        )
+        for i in range(n_models)
+    ]
+    return ReferenceModel(trained[0], list(genes), select_idx, classes, mu=mu, sd=sd,
+                          extra_params=trained[1:])
 
 
 def predict(

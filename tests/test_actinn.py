@@ -37,6 +37,53 @@ def test_seed_changes_the_trained_weights():
     assert not np.array_equal(first, other)
 
 
+def test_n_models_averages_the_separately_seeded_networks(tmp_path):
+    ref, query = make_adata(seed=1), make_adata(seed=2)
+    singles = [ctp.train_reference(ref, print_cost=False, seed=s) for s in (3, 4, 5)]
+    averaged = ctp.train_reference(ref, print_cost=False, seed=3, n_models=3)
+
+    assert averaged.n_models == 3 and singles[0].n_models == 1
+    expected = np.mean([m.predict_proba(query) for m in singles], axis=0)
+    np.testing.assert_allclose(averaged.predict_proba(query), expected, atol=1e-6)
+
+    averaged.save(str(tmp_path / "ref"))
+    reloaded = ctp.ReferenceModel.load(str(tmp_path / "ref"))
+    assert reloaded.n_models == 3
+    np.testing.assert_array_equal(reloaded.predict_proba(query),
+                                  averaged.predict_proba(query))
+
+
+def test_averaged_file_keeps_the_first_network_under_the_old_names(tmp_path):
+    """A release without averaging reads the W* and b* arrays, so those must be model one."""
+    ref = make_adata()
+    single = ctp.train_reference(ref, print_cost=False)
+    ctp.train_reference(ref, print_cost=False, n_models=2).save(str(tmp_path / "two"))
+    data = np.load(str(tmp_path / "two.npz"))
+    old_view = {k: data[k] for k in data.files if k.startswith(("W", "b"))}
+    assert old_view.keys() == single.params.keys()
+    for k, v in single.params.items():
+        np.testing.assert_array_equal(old_view[k], v)
+
+
+def test_n_models_must_be_positive():
+    with pytest.raises(ValueError, match="n_models"):
+        ctp.train_reference(make_adata(), n_models=0)
+
+
+def test_one_group_builds_a_one_step_reference(tmp_path):
+    ref, query = make_adata(seed=1), make_adata(seed=2)
+    flat = ctp.train_reference(ref, print_cost=False, n_models=2)
+    one = ctp.build_hierarchical_reference(
+        ref.copy(), "celltype", hierarchy={t: "all" for t in ref.obs["celltype"].unique()},
+        print_cost=False, n_models=2)
+    one.save(str(tmp_path / "one"))
+    frame, _ = ctp.HierarchicalReferenceModel.load(str(tmp_path / "one")).predict_frame(query)
+    expected, _ = flat.predict_frame(query)
+    assert frame["celltype"].tolist() == expected["celltype"].tolist()
+    np.testing.assert_allclose(frame["celltype_probability"], expected["celltype_probability"])
+    assert set(frame["coarse"]) == {"all"}
+
+
 def test_gene_id_mismatch_raises_clear_error():
     """A query whose gene ids don't match the reference (and has no usable .var
     column to fall back to) must fail loudly, not silently emit one constant

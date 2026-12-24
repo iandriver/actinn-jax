@@ -343,7 +343,7 @@ Every public name, with its parameters. The examples assume `import actinn_jax a
 train_reference(train_data, train_label_name="celltype", learning_rate=0.0001,
                 num_epochs="auto", batch_size="auto", use_raw="auto",
                 max_cells_per_label=None, seed=3, print_cost=True,
-                standardize=False)
+                standardize=False, n_models=1)
 ```
 
 Train a classifier on a labelled reference. Returns a [`ReferenceModel`](#referencemodel).
@@ -358,6 +358,7 @@ Train a classifier on a labelled reference. Returns a [`ReferenceModel`](#refere
 - `seed`: seed for weight initialisation and minibatch shuffling.
 - `print_cost`: print per-epoch training cost.
 - `standardize`: z-score each selected gene using the reference's frozen mean and standard deviation, and apply the same transform to every query. Opt-in: it improves one-stage accuracy but shifts the softmax calibration that the refine and abstain thresholds are tuned against.
+- `n_models`: number of networks to train on the same cells, from seeds `seed`, `seed + 1`, …, and average at prediction. The default trains one. Averaging cancels much of the variation that comes from the random start. Training time and file size grow in proportion. Re-tune any `min_prob` cutoff, because averaged probabilities are lower on cells the networks disagree about.
 
 #### `predict`
 
@@ -393,7 +394,8 @@ One-off train-and-predict in a single call, mirroring the original ACTINN API. G
 #### `ReferenceModel`
 
 ```python
-ReferenceModel(params, norm_genes, select_idx, classes, mu=None, sd=None)
+ReferenceModel(params, norm_genes, select_idx, classes, mu=None, sd=None,
+               extra_params=())
 ```
 
 A trained model plus everything needed to map a new query. Normally built by `train_reference` rather than constructed directly.
@@ -405,6 +407,8 @@ Attributes:
 - `select_idx`: positions within `norm_genes` of the genes fed to the network.
 - `classes`: cell-type names, indexed by the network's output units.
 - `mu`, `sd`, per-gene mean and standard deviation when the model was trained with `standardize=True`; `None` otherwise.
+- `extra_params`: weights of the further networks when the model was trained with `n_models` above 1; empty otherwise.
+- `n_models`: property; how many networks are averaged.
 
 Methods:
 
@@ -430,7 +434,9 @@ Build a [`HierarchicalReferenceModel`](#hierarchicalreferencemodel): one coarse 
 - `n_groups`: number of coarse groups to discover when using `embeddings`.
 - `hierarchy`: precomputed `{cell_type: group}` mapping, for when the embedding was computed on a QC-filtered copy whose cells no longer align 1:1 to `ref`. Any label in `ref` missing from it goes to a catch-all group.
 - `ontology_key`: column of `ref.obs` holding a Cell Ontology term per cell, recorded on the model as `class_to_cl` for ontology-aware scoring.
-- `**train_kwargs`: forwarded to `train_reference` (`max_cells_per_label`, `num_epochs`, `standardize`, …).
+- `**train_kwargs`: forwarded to `train_reference` (`max_cells_per_label`, `num_epochs`, `standardize`, `n_models`, …).
+
+A `hierarchy` that puts every label in one group builds a one-step reference: a single classifier over all types, saved and loaded the same way.
 
 #### `discover_hierarchy`
 

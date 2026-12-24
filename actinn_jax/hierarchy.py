@@ -235,6 +235,13 @@ class HierarchicalReferenceModel:
                    build_info=build_info)
 
 
+def _class_to_cl(ref, labels, ontology_key):
+    """``{cell_type: Cell Ontology id}`` from ``ref.obs``, or ``None`` if not recorded."""
+    if ontology_key is None or ontology_key not in ref.obs:
+        return None
+    return {str(t): str(c) for t, c in zip(labels, ref.obs[ontology_key].astype(str))}
+
+
 def build_hierarchical_reference(ref, label_key, embeddings=None, n_groups=8,
                                  hierarchy=None, ontology_key=None, **train_kwargs):
     """Build a HierarchicalReferenceModel from a labeled reference.
@@ -244,6 +251,10 @@ def build_hierarchical_reference(ref, label_key, embeddings=None, n_groups=8,
     discovered from a QC-filtered embedding whose cells no longer align 1:1 to ``ref``).
     Any label in ``ref`` missing from ``hierarchy`` is placed in a catch-all group.
     Everything here is CPU; the embedding is the only step that may want a GPU.
+
+    Putting every label in one group gives a one-step reference: a single classifier over
+    all types, with no coarse decision to get wrong, in the same saved format.
+    ``n_models`` in ``train_kwargs`` averages several networks at both stages.
     """
     ref = _load_adata(ref)
     labels = ref.obs[label_key].astype(str).to_numpy()
@@ -256,6 +267,17 @@ def build_hierarchical_reference(ref, label_key, embeddings=None, n_groups=8,
     for t in set(labels) - set(grp):          # labels not covered by the hierarchy
         grp[t] = "_unmapped"
     ref.obs["_coarse"] = [grp[t] for t in labels]
+    groups = sorted({grp[t] for t in labels})
+    if len(groups) == 1 and len(set(labels)) > 1:
+        flat = train_reference(ref, train_label_name=label_key, **train_kwargs)
+        # The only group always has probability 1, so its classifier needs no training.
+        coarse = ReferenceModel(
+            {"W1": np.zeros((len(flat.select_idx), 1), np.float32),
+             "b1": np.zeros(1, np.float32)},
+            flat.norm_genes, flat.select_idx, [str(groups[0])])
+        return HierarchicalReferenceModel(coarse, {groups[0]: flat}, grp,
+                                          sorted(set(labels)),
+                                          class_to_cl=_class_to_cl(ref, labels, ontology_key))
     coarse = train_reference(ref, train_label_name="_coarse", **train_kwargs)
     fine = {}
     for g in sorted(set(grp.values())):
@@ -263,12 +285,8 @@ def build_hierarchical_reference(ref, label_key, embeddings=None, n_groups=8,
         gtypes = sub.obs[label_key].unique()
         fine[g] = (str(gtypes[0]) if len(gtypes) == 1
                    else train_reference(sub.copy(), train_label_name=label_key, **train_kwargs))
-    class_to_cl = None
-    if ontology_key is not None and ontology_key in ref.obs:
-        class_to_cl = {str(t): str(c) for t, c in
-                       zip(labels, ref.obs[ontology_key].astype(str))}
     return HierarchicalReferenceModel(coarse, fine, grp, sorted(set(labels)),
-                                      class_to_cl=class_to_cl)
+                                      class_to_cl=_class_to_cl(ref, labels, ontology_key))
 
 
 def detect_present_classes(model, adata, use_raw="auto", chunk_size=50000,
