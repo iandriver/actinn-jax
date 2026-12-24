@@ -519,6 +519,7 @@ def train_reference(
         num_epochs=num_epochs,
         batch_size=batch_size,
         print_cost=print_cost,
+        seed=seed,
     )
     return ReferenceModel(params, list(genes), select_idx, classes, mu=mu, sd=sd)
 

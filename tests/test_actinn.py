@@ -27,6 +27,16 @@ def test_train_reference_and_predict_accuracy():
     assert _accuracy(adata) > 0.85
 
 
+def test_seed_changes_the_trained_weights():
+    """``seed`` has to reach the network's initialization, not only the subsampling."""
+    ref = make_adata()
+    first = ctp.train_reference(ref, print_cost=False, seed=0).predict_proba(ref)
+    again = ctp.train_reference(ref, print_cost=False, seed=0).predict_proba(ref)
+    other = ctp.train_reference(ref, print_cost=False, seed=1).predict_proba(ref)
+    np.testing.assert_array_equal(first, again)
+    assert not np.array_equal(first, other)
+
+
 def test_gene_id_mismatch_raises_clear_error():
     """A query whose gene ids don't match the reference (and has no usable .var
     column to fall back to) must fail loudly, not silently emit one constant
