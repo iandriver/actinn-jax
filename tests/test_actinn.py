@@ -27,6 +27,14 @@ def test_train_reference_and_predict_accuracy():
     assert _accuracy(adata) > 0.85
 
 
+@pytest.mark.parametrize("chunk_size", [0, -1])
+def test_predict_rejects_nonpositive_chunk_size(chunk_size):
+    query = make_adata(n_per_type=1)
+    model = ctp.ReferenceModel({}, query.var_names, [0], ["type_0"])
+    with pytest.raises(ValueError, match="chunk_size must be positive"):
+        model.predict_proba(query, chunk_size=chunk_size)
+
+
 def test_seed_changes_the_trained_weights():
     """``seed`` has to reach the network's initialization, not only the subsampling."""
     ref = make_adata()
