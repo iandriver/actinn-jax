@@ -82,9 +82,10 @@ def _cmd_annotate(args):
         print(f"organism {organism} -> reference {name}", file=sys.stderr)
 
     model = bundled_reference(name)
-    adata = annotate(adata, model, min_prob=args.min_prob)
+    adata = annotate(adata, model, split=args.split, min_prob=args.min_prob)
 
-    cols = ["celltype", "celltype_probability", "celltype_coarse"]
+    cols = ["celltype", "celltype_probability", "celltype_coarse",
+            "celltype_split", "celltype_split_probability"]
     out = adata.obs[[c for c in cols if c in adata.obs]]
     out.to_csv(args.output)
     print(f"wrote {args.output} ({len(out)} cells)", file=sys.stderr)
@@ -126,6 +127,9 @@ def main(argv=None):
                    help="bundled reference name (default: chosen by organism)")
     a.add_argument("--min-prob", type=float, default=None,
                    help="abstain threshold; cells below it are labeled 'unknown'")
+    a.add_argument("--split", default=None, metavar="TISSUE",
+                   help="also write finer calls from a tissue splitter, e.g. kidney "
+                        "(off by default)")
     a.add_argument("--output", "-o", default="annotations.csv")
     a.add_argument("--write-h5ad", default=None,
                    help="also write the annotated AnnData here")

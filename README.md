@@ -206,6 +206,34 @@ real confusion are the model's own confusable siblings of true types, and they l
 exactly like rare-but-real types to any threshold built from the classifier's confidence.
 Closing that gap takes a narrower reference, not a better filter.
 
+## Finer kidney calls
+
+The default human reference has no names for kidney tubule segments, so a cell from the
+thick ascending limb is called `Renal epithelial cell - Loop of Henle`. An optional second
+network, trained on kidney authors' own labels, can go one step further:
+
+```python
+adata = aj.annotate(adata, model, split="kidney")
+adata.obs[["celltype", "celltype_split", "celltype_split_probability"]]
+```
+
+`celltype` is the reference's own call and does not change. `celltype_split` is the finer
+call, or the same call where the network was less than 50% sure. Only loop of Henle, distal
+tubule and monocyte calls are ever split, and only into types below them in the Cell
+Ontology.
+
+It is off by default because a wrong split turns a vague but true call into a precise false
+one. On two kidney studies left out of its training (12 donors):
+
+| Share of cells | Reference alone | With `split="kidney"` |
+|---|---:|---:|
+| Called as the author's type, or finer | 36.3% | 48.1% |
+| Called as the author's type, or finer or broader | 61.7% | 60.6% |
+
+Use it on kidney samples when you need the segment. It was tested with
+`panhuman_distill_v1` only. A `min_prob` cutoff applies to the first call, and cells it
+marks `"unknown"` are not split.
+
 ## Training your own reference
 
 A reference built for your tissue beats a broad one by a wide margin. On a held-out
@@ -285,7 +313,8 @@ Set `ACTINN_JAX_CACHE` to move the cache, which helps on a shared cluster, and
 actinn-jax annotate my_data.h5ad --min-prob 0.5 -o annotations.csv
 ```
 
-This reads the organism from the gene IDs and picks the matching reference.
+This reads the organism from the gene IDs and picks the matching reference. Add
+`--split kidney` for the finer kidney calls.
 
 ## Installing from source
 
@@ -348,7 +377,7 @@ Every public name, with its parameters. The examples assume `import actinn_jax a
 train_reference(train_data, train_label_name="celltype", learning_rate=0.0001,
                 num_epochs="auto", batch_size="auto", use_raw="auto",
                 max_cells_per_label=None, seed=3, print_cost=True,
-                standardize=False)
+                standardize=False, n_models=1)
 ```
 
 Train a classifier on a labelled reference. Returns a [`ReferenceModel`](#referencemodel).
@@ -363,6 +392,7 @@ Train a classifier on a labelled reference. Returns a [`ReferenceModel`](#refere
 - `seed`: seed for weight initialisation and minibatch shuffling.
 - `print_cost`: print per-epoch training cost.
 - `standardize`: z-score each selected gene using the reference's frozen mean and standard deviation, and apply the same transform to every query. Opt-in: it improves one-stage accuracy but shifts the softmax calibration that the refine and abstain thresholds are tuned against.
+- `n_models`: number of networks to train on the same cells, from seeds `seed`, `seed + 1`, …, and average at prediction. The default trains one. Averaging cancels much of the variation that comes from the random start. Training time and file size grow in proportion. Re-tune any `min_prob` cutoff, because averaged probabilities are lower on cells the networks disagree about.
 
 #### `predict`
 
@@ -398,7 +428,8 @@ One-off train-and-predict in a single call, mirroring the original ACTINN API. G
 #### `ReferenceModel`
 
 ```python
-ReferenceModel(params, norm_genes, select_idx, classes, mu=None, sd=None)
+ReferenceModel(params, norm_genes, select_idx, classes, mu=None, sd=None,
+               extra_params=())
 ```
 
 A trained model plus everything needed to map a new query. Normally built by `train_reference` rather than constructed directly.
@@ -410,6 +441,8 @@ Attributes:
 - `select_idx`: positions within `norm_genes` of the genes fed to the network.
 - `classes`: cell-type names, indexed by the network's output units.
 - `mu`, `sd`, per-gene mean and standard deviation when the model was trained with `standardize=True`; `None` otherwise.
+- `extra_params`: weights of the further networks when the model was trained with `n_models` above 1; empty otherwise.
+- `n_models`: property; how many networks are averaged.
 
 Methods:
 
@@ -435,7 +468,9 @@ Build a [`HierarchicalReferenceModel`](#hierarchicalreferencemodel): one coarse 
 - `n_groups`: number of coarse groups to discover when using `embeddings`.
 - `hierarchy`: precomputed `{cell_type: group}` mapping, for when the embedding was computed on a QC-filtered copy whose cells no longer align 1:1 to `ref`. Any label in `ref` missing from it goes to a catch-all group.
 - `ontology_key`: column of `ref.obs` holding a Cell Ontology term per cell, recorded on the model as `class_to_cl` for ontology-aware scoring.
-- `**train_kwargs`: forwarded to `train_reference` (`max_cells_per_label`, `num_epochs`, `standardize`, …).
+- `**train_kwargs`: forwarded to `train_reference` (`max_cells_per_label`, `num_epochs`, `standardize`, `n_models`, …).
+
+A `hierarchy` that puts every label in one group builds a one-step reference: a single classifier over all types, saved and loaded the same way.
 
 #### `discover_hierarchy`
 
@@ -452,7 +487,7 @@ Cluster cell-type centroids in embedding space into coarse groups. Returns `{cel
 #### `annotate`
 
 ```python
-annotate(query, model, output_label_name="celltype", **kwargs)
+annotate(query, model, output_label_name="celltype", split=None, **kwargs)
 ```
 
 Annotate a query `AnnData` with either model type. Returns `query`, annotated in place.
@@ -460,6 +495,7 @@ Annotate a query `AnnData` with either model type. Returns `query`, annotated in
 - `query`: query `AnnData`.
 - `model`: a `HierarchicalReferenceModel`, `RefinedReference` or `ReferenceModel`.
 - `output_label_name`: base name of the `obs` columns written.
+- `split`: `None` (off), a splitter name such as `"kidney"`, or a `Splitter`. Adds `<label>_split` and `<label>_split_probability` without changing the other columns. Needs a reference that records Cell Ontology ids.
 - `**kwargs`: forwarded to the model's `predict` (`use_raw`, `chunk_size`, `min_prob`, …).
 
 #### `HierarchicalReferenceModel`
@@ -603,6 +639,16 @@ A view over a `HierarchicalReferenceModel` restricted to a subset of classes. It
 
 - `evidence`: attribute; the DataFrame from `detect_present_classes`, or `None` for a tissue-only refinement.
 - `predict_frame(adata, **kwargs)` and `predict(adata, output_label_name="celltype", **kwargs)`, as on `HierarchicalReferenceModel`, with the mask applied.
+
+### Finer calls for one tissue
+
+#### `load_splitter`
+
+```python
+load_splitter(name)
+```
+
+Load a shipped splitter (`"kidney"`) or one saved in a directory. `list_splitters()` returns the shipped names. The `Splitter` it returns has `splits` (which calls may be split, and into what), `threshold` and `info` (training data and scores).
 
 ### Novel cell types
 

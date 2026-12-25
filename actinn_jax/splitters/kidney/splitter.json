@@ -1,0 +1,91 @@
+{
+ "threshold": 0.5,
+ "splits": {
+  "CL:0000576": [
+   {
+    "name": "classical monocyte",
+    "cl": "CL:0000860",
+    "depth": 18,
+    "members": [
+     "classical monocyte"
+    ]
+   },
+   {
+    "name": "non-classical monocyte",
+    "cl": "CL:0000875",
+    "depth": 18,
+    "members": [
+     "non-classical monocyte"
+    ]
+   }
+  ],
+  "CL:0002305": [
+   {
+    "name": "kidney distal convoluted tubule epithelial cell",
+    "cl": "CL:1000849",
+    "depth": 14,
+    "members": [
+     "kidney distal convoluted tubule epithelial cell"
+    ]
+   },
+   {
+    "name": "macula densa epithelial cell",
+    "cl": "CL:1000850",
+    "depth": 17,
+    "members": [
+     "macula densa epithelial cell"
+    ]
+   },
+   {
+    "name": "kidney loop of Henle thick ascending limb epithelial cell",
+    "cl": "CL:1001106",
+    "depth": 17,
+    "members": [
+     "kidney loop of Henle thick ascending limb epithelial cell"
+    ]
+   },
+   {
+    "name": "kidney loop of Henle thin ascending limb epithelial cell",
+    "cl": "CL:1001107",
+    "depth": 18,
+    "members": [
+     "kidney loop of Henle thin ascending limb epithelial cell"
+    ]
+   }
+  ],
+  "CL:1000909": [
+   {
+    "name": "kidney loop of Henle thick ascending limb epithelial cell",
+    "cl": "CL:1001106",
+    "depth": 17,
+    "members": [
+     "kidney loop of Henle thick ascending limb epithelial cell"
+    ]
+   },
+   {
+    "name": "kidney loop of Henle thin ascending limb epithelial cell",
+    "cl": "CL:1001107",
+    "depth": 18,
+    "members": [
+     "kidney loop of Henle thin ascending limb epithelial cell"
+    ]
+   },
+   {
+    "name": "kidney loop of Henle thin descending limb epithelial cell",
+    "cl": "CL:1001111",
+    "depth": 14,
+    "members": [
+     "kidney loop of Henle thin descending limb epithelial cell"
+    ]
+   }
+  ]
+ },
+ "info": {
+  "name": "kidney",
+  "tested_with": "panhuman_distill_v1",
+  "organism": "homo_sapiens",
+  "trained_on": "Author labels from four human kidney sources in CELLxGENE census 2025-11-08: Stewart 2019, Acera-Mateos 2025, KPMP single-nucleus RNA-seq, Muto 2021",
+  "n_models": 5,
+  "scores": "Two studies left out of training (Reck 2025, Zhang 2021), averaged: calls at the author type or finer 36.3% to 48.1%; calls at, above or below the author type 61.7% to 60.6%"
+ }
+}
