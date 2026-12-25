@@ -77,4 +77,5 @@ include-package-data = false
 # so `pip install actinn-jax` annotates human data offline with nothing to fetch.
 actinn_jax = ["*", "references/README.md",
               "references/panhuman_distill_v1/*.npz",
-              "references/panhuman_distill_v1/*.json"]
+              "references/panhuman_distill_v1/*.json",
+              "splitters/*/*.npz", "splitters/*/*.json"]

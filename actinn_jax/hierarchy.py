@@ -534,9 +534,32 @@ def refine_to_query(model, adata, tissue=None, use_raw="auto", chunk_size=50000,
     return RefinedReference(model, allowed_groups, allowed_classes, evidence)
 
 
-def annotate(query, model, output_label_name="celltype", **kwargs):
-    """Annotate a query AnnData with a (hierarchical or flat) reference model."""
-    return model.predict(query, output_label_name=output_label_name, **kwargs)
+def annotate(query, model, output_label_name="celltype", split=None, **kwargs):
+    """Annotate a query AnnData with a (hierarchical or flat) reference model.
+
+    ``split`` (off by default) names a tissue splitter such as ``"kidney"``, or is a
+    :class:`~actinn_jax.splitter.Splitter`. It adds ``<label>_split`` and
+    ``<label>_split_probability`` with finer calls, and leaves the reference's own call
+    in ``<label>`` untouched.
+    """
+    if split is None:
+        return model.predict(query, output_label_name=output_label_name, **kwargs)
+
+    from .splitter import Splitter, load_splitter
+
+    splitter = split if isinstance(split, Splitter) else load_splitter(split)
+    base = model.model if isinstance(model, RefinedReference) else model
+    class_to_cl = getattr(base, "class_to_cl", None)
+    if not class_to_cl:
+        raise ValueError("split needs a reference that records Cell Ontology ids for its "
+                         "classes (class_to_cl); this one has none.")
+    out = model.predict(query, output_label_name=output_label_name, **kwargs)
+    frame = splitter.split_frame(
+        query, query.obs[output_label_name].to_numpy(), class_to_cl,
+        **{k: kwargs[k] for k in ("use_raw", "chunk_size") if k in kwargs})
+    query.obs[output_label_name + "_split"] = frame["split"].to_numpy()
+    query.obs[output_label_name + "_split_probability"] = frame["split_probability"].to_numpy()
+    return out
 
 
 def _references_dir():

@@ -201,6 +201,34 @@ real confusion are the model's own confusable siblings of true types, and they l
 exactly like rare-but-real types to any threshold built from the classifier's confidence.
 Closing that gap takes a narrower reference, not a better filter.
 
+## Finer kidney calls
+
+The default human reference has no names for kidney tubule segments, so a cell from the
+thick ascending limb is called `Renal epithelial cell - Loop of Henle`. An optional second
+network, trained on kidney authors' own labels, can go one step further:
+
+```python
+adata = aj.annotate(adata, model, split="kidney")
+adata.obs[["celltype", "celltype_split", "celltype_split_probability"]]
+```
+
+`celltype` is the reference's own call and does not change. `celltype_split` is the finer
+call, or the same call where the network was less than 50% sure. Only loop of Henle, distal
+tubule and monocyte calls are ever split, and only into types below them in the Cell
+Ontology.
+
+It is off by default because a wrong split turns a vague but true call into a precise false
+one. On two kidney studies left out of its training (12 donors):
+
+| Share of cells | Reference alone | With `split="kidney"` |
+|---|---:|---:|
+| Called as the author's type, or finer | 36.3% | 48.1% |
+| Called as the author's type, or finer or broader | 61.7% | 60.6% |
+
+Use it on kidney samples when you need the segment. It was tested with
+`panhuman_distill_v1` only. A `min_prob` cutoff applies to the first call, and cells it
+marks `"unknown"` are not split.
+
 ## Training your own reference
 
 A reference built for your tissue beats a broad one by a wide margin. On a held-out
@@ -280,7 +308,8 @@ Set `ACTINN_JAX_CACHE` to move the cache, which helps on a shared cluster, and
 actinn-jax annotate my_data.h5ad --min-prob 0.5 -o annotations.csv
 ```
 
-This reads the organism from the gene IDs and picks the matching reference.
+This reads the organism from the gene IDs and picks the matching reference. Add
+`--split kidney` for the finer kidney calls.
 
 ## Installing from source
 
@@ -453,7 +482,7 @@ Cluster cell-type centroids in embedding space into coarse groups. Returns `{cel
 #### `annotate`
 
 ```python
-annotate(query, model, output_label_name="celltype", **kwargs)
+annotate(query, model, output_label_name="celltype", split=None, **kwargs)
 ```
 
 Annotate a query `AnnData` with either model type. Returns `query`, annotated in place.
@@ -461,6 +490,7 @@ Annotate a query `AnnData` with either model type. Returns `query`, annotated in
 - `query`: query `AnnData`.
 - `model`: a `HierarchicalReferenceModel`, `RefinedReference` or `ReferenceModel`.
 - `output_label_name`: base name of the `obs` columns written.
+- `split`: `None` (off), a splitter name such as `"kidney"`, or a `Splitter`. Adds `<label>_split` and `<label>_split_probability` without changing the other columns. Needs a reference that records Cell Ontology ids.
 - `**kwargs`: forwarded to the model's `predict` (`use_raw`, `chunk_size`, `min_prob`, …).
 
 #### `HierarchicalReferenceModel`
@@ -604,6 +634,16 @@ A view over a `HierarchicalReferenceModel` restricted to a subset of classes. It
 
 - `evidence`: attribute; the DataFrame from `detect_present_classes`, or `None` for a tissue-only refinement.
 - `predict_frame(adata, **kwargs)` and `predict(adata, output_label_name="celltype", **kwargs)`, as on `HierarchicalReferenceModel`, with the mask applied.
+
+### Finer calls for one tissue
+
+#### `load_splitter`
+
+```python
+load_splitter(name)
+```
+
+Load a shipped splitter (`"kidney"`) or one saved in a directory. `list_splitters()` returns the shipped names. The `Splitter` it returns has `splits` (which calls may be split, and into what), `threshold` and `info` (training data and scores).
 
 ### Novel cell types
 
