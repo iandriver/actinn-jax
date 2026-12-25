@@ -9,6 +9,7 @@
 prune actinn_jax/references
 recursive-include actinn_jax/references/panhuman_distill_v1 *.npz *.json
 include actinn_jax/references/README.md
+recursive-include actinn_jax/splitters *.npz *.json
 
 include LICENSE
 include README.md

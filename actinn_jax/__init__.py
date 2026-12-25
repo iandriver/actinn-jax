@@ -28,6 +28,7 @@ from .hierarchy import (
     refine_to_query,
     refine_to_tissue,
 )
+from .splitter import Splitter, list_splitters, load_splitter
 from .novelty import detect_novel_celltypes
 
 __all__ = [
@@ -52,6 +53,10 @@ __all__ = [
     "detect_present_classes",
     "refine_to_query",
     "refine_to_tissue",
+    # optional finer calls for one tissue
+    "Splitter",
+    "list_splitters",
+    "load_splitter",
     # novel cell-type discovery
     "detect_novel_celltypes",
 ]
